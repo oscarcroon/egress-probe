@@ -11,6 +11,7 @@ from fastapi import FastAPI
 
 URL = "https://login.microsoftonline.com/common/v2.0/.well-known/openid-configuration"
 T = 8
+HARD = 12  # a hard cap per client: a connect that never answers must not hold the page
 app = FastAPI()
 
 
@@ -34,6 +35,13 @@ async def aiohttp_probe(trust_env: bool) -> dict:
         return fail(e)
 
 
+async def within(coro) -> dict:
+    try:
+        return await asyncio.wait_for(coro, HARD)
+    except asyncio.TimeoutError:
+        return {"ok": False, "error": "HARD_TIMEOUT_12S"}
+
+
 @app.get("/health")
 def health():
     return {"ok": True}
@@ -47,7 +55,8 @@ async def probe():
         "httpx": lambda: httpx.get(URL, timeout=T).status_code,
         "urllib": lambda: urllib.request.urlopen(URL, timeout=T).status,
     }
-    results = {k: await loop.run_in_executor(None, sync_probe, f) for k, f in sync.items()}
-    results["aiohttpTrustEnv"] = await aiohttp_probe(True)
-    results["aiohttpDefault"] = await aiohttp_probe(False)
+    names = list(sync) + ["aiohttpTrustEnv", "aiohttpDefault"]
+    tasks = [within(loop.run_in_executor(None, sync_probe, f)) for f in sync.values()]
+    tasks += [within(aiohttp_probe(True)), within(aiohttp_probe(False))]
+    results = dict(zip(names, await asyncio.gather(*tasks)))
     return {"python": sys.version.split()[0], "proxyConfigured": bool(os.environ.get("HTTPS_PROXY")), "results": results}
