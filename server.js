@@ -1,5 +1,5 @@
 // GET / — try each client against Entra through the egress proxy; answer what reached it.
-import { createServer } from 'node:http'
+import express from 'express'
 import https from 'node:https'
 import http2 from 'node:http2'
 import axios from 'axios'
@@ -32,11 +32,11 @@ const probes = {
     s.end()
   })
 }
-createServer(async (req, res) => {
-  if (req.url !== '/' && req.url !== '/health') { res.writeHead(404).end(); return }
-  if (req.url === '/health') { res.writeHead(200).end('ok'); return }
+const app = express()
+app.get('/health', (_req, res) => res.type('text').send('ok'))
+app.get('/', async (_req, res) => {
   const results = {}
   await Promise.all(Object.entries(probes).map(async ([k, f]) => { results[k] = await f().catch(fail) }))
-  res.writeHead(200, { 'content-type': 'application/json' })
-  res.end(JSON.stringify({ node: process.version, proxyConfigured: Boolean(process.env.HTTPS_PROXY), results }, null, 2))
-}).listen(Number(process.env.PORT ?? 3000), '0.0.0.0')
+  res.json({ node: process.version, proxyConfigured: Boolean(process.env.HTTPS_PROXY), results })
+})
+app.listen(Number(process.env.PORT ?? 3000), '0.0.0.0')
