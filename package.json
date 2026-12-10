@@ -6,6 +6,7 @@
     "node": ">=24"
   },
   "scripts": {
+    "build": "node --check server.js",
     "start": "node server.js"
   },
   "dependencies": {
