@@ -26,15 +26,18 @@ const probes = {
   got: () => got(URL_, { timeout: { request: T } }).then((r) => ok(r.statusCode), fail),
   http2: () => new Promise((resolve) => {
     const c = http2.connect('https://login.microsoftonline.com')
-    c.setTimeout(T, () => { c.destroy(); resolve(fail(new Error('TIMEOUT'))) })
-    const done = (v) => { c.close(); resolve(v) }
+    c.setTimeout(T, () => done(fail(new Error('TIMEOUT'))))
+    let settled = false
+    const done = (v) => { if (settled) return; settled = true; c.destroy(); resolve(v) }
     c.on('error', (e) => done(fail(e)))
     const s = c.request({ ':path': '/common/v2.0/.well-known/openid-configuration' })
     s.on('response', (h) => done(ok(h[':status'])))
+    s.on('error', (e) => done(fail(e)))
     s.setTimeout(T, () => done(fail(new Error('TIMEOUT'))))
     s.end()
   })
 }
+process.on('uncaughtException', (e) => console.error('probe error kept the process up:', e?.code ?? e?.message))
 const app = express()
 app.get('/health', (_req, res) => res.type('text').send('ok'))
 app.get('/', async (_req, res) => {
